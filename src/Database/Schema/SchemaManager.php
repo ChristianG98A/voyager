@@ -2,6 +2,9 @@
 
 namespace TCG\Voyager\Database\Schema;
 
+use Doctrine\DBAL\Connection as DoctrineConnection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Schema\AbstractSchemaManager;
 use Doctrine\DBAL\Schema\SchemaException;
 use Doctrine\DBAL\Schema\Table as DoctrineTable;
 use Illuminate\Support\Facades\DB;
@@ -11,19 +14,46 @@ abstract class SchemaManager
 {
     // todo: trim parameters
 
+    /** @var DoctrineConnection|null */
+    protected static ?DoctrineConnection $doctrineConnection = null;
+
+    /** @var AbstractSchemaManager|null */
+    protected static ?AbstractSchemaManager $schemaManager = null;
+
     public static function __callStatic($method, $args)
     {
         return static::manager()->$method(...$args);
     }
 
-    public static function manager()
+    public static function manager(): AbstractSchemaManager
     {
-        return DB::connection()->getDoctrineSchemaManager();
+        if (static::$schemaManager === null) {
+            static::$schemaManager = static::getDatabaseConnection()->createSchemaManager();
+        }
+
+        return static::$schemaManager;
     }
 
-    public static function getDatabaseConnection()
+    public static function getDatabaseConnection(): DoctrineConnection
     {
-        return DB::connection()->getDoctrineConnection();
+        if (static::$doctrineConnection !== null) {
+            return static::$doctrineConnection;
+        }
+
+        $laravelConnection = DB::connection();
+        $config = $laravelConnection->getConfig();
+
+        static::$doctrineConnection = DriverManager::getConnection([
+            'driver'   => 'pdo_mysql',
+            'host'     => $config['host'] ?? '127.0.0.1',
+            'port'     => (int) ($config['port'] ?? 3306),
+            'dbname'   => $config['database'],
+            'user'     => $config['username'],
+            'password' => $config['password'],
+            'charset'  => $config['charset'] ?? 'utf8mb4',
+        ]);
+
+        return static::$doctrineConnection;
     }
 
     public static function tableExists($table)
